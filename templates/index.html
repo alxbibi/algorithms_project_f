@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartPantry — Аналитика и управление покупками</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        .card { transition: box-shadow 0.2s ease; }
+        .card:hover { box-shadow: 0 0.5rem 1rem rgba(0,0,0,.15)!important; }
+        .table th { background-color: #f8f9fa; position: sticky; top: 0; }
+        .badge-urgent { background-color: #dc3545; font-size: 0.85rem; }
+        .btn-sm { padding: 0.25rem 0.5rem; font-size: 0.8rem; }
+    </style>
+</head>
+<body class="bg-light">
+    <div class="container py-4">
+        <nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4 rounded-3 shadow-sm px-3">
+            <div class="container-fluid p-0">
+                <a class="navbar-brand fw-bold fs-3" href="/{% if current_user_id %}?user_id={{ current_user_id }}{% endif %}">
+                    <i class="bi bi-basket3 me-2"></i>SmartPantry
+                </a>
+                <!-- Выбор пользователя в правом верхнем углу страницы -->
+                <div class="ms-auto d-flex align-items-center">
+                    <form method="GET" action="/" class="d-flex align-items-center gap-2 m-0">
+                        <label for="userSelect" class="text-white small fw-bold mb-0 text-nowrap">
+                            <i class="bi bi-person-circle me-1"></i>Пользователь:
+                        </label>
+                        <select id="userSelect" name="user_id" class="form-select form-select-sm bg-light text-dark fw-bold shadow-sm" onchange="this.form.submit()" style="cursor: pointer; width: auto; min-width: 140px;">
+                            {% for uid in available_users %}
+                                <option value="{{ uid }}" {% if uid == current_user_id %}selected{% endif %}>
+                                    User ID: {{ uid }}{% if user_record_counts and uid in user_record_counts %} ({{ user_record_counts[uid] }} поз.){% endif %}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </form>
+                </div>
+            </div>
+        </nav>
+
+        <div class="row mb-4">
+            <!-- Карточка 1: Min-Heap (Срочно купить) -->
+            <div class="col-lg-4 mb-3">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-header bg-danger text-white">
+                        <h5 class="mb-0"><i class="bi bi-lightning-charge me-2"></i>Срочно купить</h5>
+                    </div>
+                    <div class="card-body">
+                        {% if top_3_urgent %}
+                            <div class="list-group list-group-flush">
+                                {% for item in top_3_urgent %}
+                                    <div class="list-group-item d-flex justify-content-between align-items-center px-0">
+                                        <div>
+                                            <strong>{{ item[1].product_name }}</strong>
+                                            <br>
+                                            <small class="text-muted">{{ item[1].department }} | Куплено: {{ item[1].total_bought }} раз</small>
+                                        </div>
+                                        <div class="text-end">
+                                            <span class="badge badge-urgent">{{ item[0] }} дней</span>
+                                            <form action="/restock-buy" method="POST" class="d-inline mt-1">
+                                                <input type="hidden" name="user_id" value="{{ current_user_id }}">
+                                                <button type="submit" class="btn btn-sm btn-success" title="Отметить как купленное">
+                                                    <i class="bi bi-check-circle"></i> Куплено
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <p class="text-muted text-center py-3">Нет срочных покупок для User ID {{ current_user_id }}</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Карточка 2: HashMap (Поиск товара) -->
+            <div class="col-lg-4 mb-3">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-header bg-primary text-white">
+                        <h5 class="mb-0"><i class="bi bi-search me-2"></i>Поиск товара</h5>
+                    </div>
+                    <div class="card-body">
+                        <form action="/search" method="POST" class="mb-3">
+                            <input type="hidden" name="user_id" value="{{ current_user_id }}">
+                            <div class="input-group">
+                                <input type="number" name="product_id" class="form-control" placeholder="Введите product_id" required min="1" value="{{ search_query_id or '' }}">
+                                <button type="submit" class="btn btn-primary">Найти</button>
+                            </div>
+                        </form>
+
+                        {% if search_error %}
+                            <div class="alert alert-danger py-2 mb-0">{{ search_error }}</div>
+                        {% endif %}
+
+                        {% if search_result %}
+                            <div class="alert alert-success py-2 mb-0">
+                                <h6 class="mb-1">{{ search_result.product_name }}</h6>
+                                <small class="text-muted">
+                                    <i class="bi bi-tag me-1"></i>{{ search_result.department }} |
+                                    <i class="bi bi-cart me-1"></i>Куплено: {{ search_result.total_bought }} |
+                                    <i class="bi bi-clock me-1"></i>{{ search_result.avg_days_between }} дней между покупками
+                                </small>
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Карточка 3: Segment Tree (Диапазонная аналитика) -->
+            <div class="col-lg-4 mb-3">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-header bg-success text-white">
+                        <h5 class="mb-0"><i class="bi bi-bar-chart-line me-2"></i>Диапазонная аналитика</h5>
+                    </div>
+                    <div class="card-body">
+                        <!-- Запрос суммы на отрезке -->
+                        <form action="/segment-query" method="POST" class="mb-3">
+                            <input type="hidden" name="user_id" value="{{ current_user_id }}">
+                            <label class="form-label fw-bold">Сумма total_bought на отрезке (Левая и правая граница)</label>
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <input type="number" name="l" class="form-control form-control-sm" placeholder="L (от 0)" required min="0" value="0">
+                                </div>
+                                <div class="col-6">
+                                    <input type="number" name="r" class="form-control form-control-sm" placeholder="R" required min="0" value="{{ (all_records|length - 1) if all_records|length > 0 else 0 }}">
+                                </div>
+                                <div class="col-12">
+                                    <button type="submit" class="btn btn-sm btn-success w-100">Вычислить сумму</button>
+                                </div>
+                            </div>
+                        </form>
+
+                        <!-- Точечное обновление -->
+                        <form action="/segment-update" method="POST" class="mb-3">
+                            <input type="hidden" name="user_id" value="{{ current_user_id }}">
+                            <label class="form-label fw-bold">Обновить total_bought по индексу</label>
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <input type="number" name="pos" class="form-control form-control-sm" placeholder="Индекс" required min="0" value="0">
+                                </div>
+                                <div class="col-6">
+                                    <input type="number" name="value" class="form-control form-control-sm" placeholder="Новое значение" required min="0" value="10">
+                                </div>
+                                <div class="col-12">
+                                    <button type="submit" class="btn btn-sm btn-outline-success w-100">Обновить</button>
+                                </div>
+                            </div>
+                        </form>
+
+                        <!-- Результаты -->
+                        {% if segment_query_result %}
+                            {% if segment_query_result.success %}
+                                <div class="alert alert-info py-2 mb-2">
+                                    <strong>Сумма на [{{ segment_query_result.l }}, {{ segment_query_result.r }}]: {{ segment_query_result.sum }}</strong>
+                                </div>
+                            {% else %}
+                                <div class="alert alert-danger py-2 mb-2">{{ segment_query_result.error }}</div>
+                            {% endif %}
+                        {% endif %}
+
+                        {% if segment_update_message %}
+                            {% if segment_update_message.success %}
+                                <div class="alert alert-success py-2 mb-0">{{ segment_update_message.msg }}</div>
+                            {% else %}
+                                <div class="alert alert-danger py-2 mb-0">{{ segment_update_message.msg }}</div>
+                            {% endif %}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Таблица всех записей -->
+        <div class="card shadow-sm">
+            <div class="card-header bg-secondary text-white">
+                <h5 class="mb-0"><i class="bi bi-table me-2"></i>Все записи пользователя #{{ current_user_id }} ({{ all_records|length }} шт.)</h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 60px;">#</th>
+                                <th>record_id</th>
+                                <th>user_id</th>
+                                <th>product_id</th>
+                                <th>product_name</th>
+                                <th>department</th>
+                                <th style="width: 100px;">total_bought</th>
+                                <th style="width: 130px;">avg_days_between</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for rec in all_records %}
+                            <tr>
+                                <td class="fw-bold text-primary">{{ loop.index0 }}</td>
+                                <td>{{ rec.record_id }}</td>
+                                <td>{{ rec.user_id }}</td>
+                                <td>{{ rec.product_id }}</td>
+                                <td>{{ rec.product_name }}</td>
+                                <td>{{ rec.department }}</td>
+                                <td>{{ rec.total_bought }}</td>
+                                <td>{{ rec.avg_days_between }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
